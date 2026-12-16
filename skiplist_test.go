@@ -345,23 +345,31 @@ func ExampleSkipList() {
 	list.Set(34, 56)
 	list.Set(78, 90.12)
 
-	// Get element by index.
-	elem := list.Get(34)                // Value is stored in elem.Value.
-	fmt.Println(elem.Value)             // Output: 56
-	next := elem.Next()                 // Get next element.
-	prev := next.Prev()                 // Get previous element.
-	fmt.Println(next.Value, prev.Value) // Output: 90.12    56
+	// Get element by key.
+	elem := list.Get(34) // Value is stored in elem.Value.
+	fmt.Println(elem.Value)
 
-	// Or, directly get value just like a map
+	// Get next and previous elements.
+	next := elem.Next()
+	prev := next.Prev()
+	fmt.Println(next.Value, prev.Value)
+
+	// Or, directly get value just like a map.
 	val, ok := list.GetValue(34)
-	fmt.Println(val, ok) // Output: 56  true
+	fmt.Println(val, ok)
 
-	// Find first elements with score greater or equal to key
+	// Find first element with score greater or equal to key.
 	foundElem := list.Find(30)
-	fmt.Println(foundElem.Key(), foundElem.Value) // Output: 34 56
+	fmt.Println(foundElem.Key(), foundElem.Value)
 
 	// Remove an element for key.
 	list.Remove(34)
+
+	// Output:
+	// 56
+	// 90.12 56
+	// 56 true
+	// 34 56
 }
 
 func ExampleGreaterThanFunc() {
@@ -384,8 +392,8 @@ func ExampleGreaterThanFunc() {
 	list.Set(T{math.Pi / 2}, "sin(π/2)")
 	list.Set(T{math.Pi}, "sin(π)")
 
-	fmt.Println(list.Front().Value) // Output: sin(π)
-	fmt.Println(list.Back().Value)  // Output: sin(π/2)
+	fmt.Println(list.Front().Value)
+	fmt.Println(list.Back().Value)
 
 	// Output:
 	// sin(π)
