@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"sync"
 	"testing"
 	"time"
 
@@ -214,6 +215,110 @@ func TestRemoveElementAfterInit(t *testing.T) {
 			t.Fatal("removing the new element should leave the list empty")
 		}
 	})
+}
+
+func TestStaleElementNavigationAfterInit(t *testing.T) {
+	list := New(Int)
+	first := list.Set(1, "first")
+	second := list.Set(2, "second")
+
+	if first.Next() != second || second.Prev() != first {
+		t.Fatal("precondition: elements should be linked before Init")
+	}
+
+	list.Init()
+
+	for i, elem := range []*Element{first, second} {
+		if elem.Next() != nil || elem.Prev() != nil {
+			t.Fatalf("element %d exposes stale adjacent links after Init", i)
+		}
+		if elem.NextLevel(0) != nil || elem.PrevLevel(0) != nil {
+			t.Fatalf("element %d exposes stale level links after Init", i)
+		}
+		if elem.Level() != 0 {
+			t.Fatalf("element %d level = %d after Init, want 0", i, elem.Level())
+		}
+	}
+
+	current := list.Set(1, "current")
+	if first.Next() != nil || first.Prev() != nil || first.NextLevel(0) != nil || first.PrevLevel(0) != nil {
+		t.Fatal("stale element must not see links to elements inserted after Init")
+	}
+	if current.Next() != nil || current.Level() == 0 {
+		t.Fatal("current element should still be usable")
+	}
+}
+
+func TestRemovedElementNavigation(t *testing.T) {
+	list := New(Int)
+	first := list.Set(1, "first")
+	second := list.Set(2, "second")
+	list.RemoveElement(first)
+
+	if first.Next() != nil || first.Prev() != nil || first.NextLevel(0) != nil || first.PrevLevel(0) != nil || first.Level() != 0 {
+		t.Fatal("removed element must not expose stale links")
+	}
+	if second.Prev() != nil {
+		t.Fatal("remaining element should have no previous element")
+	}
+}
+
+type alwaysHighLevelSource struct{}
+
+func (alwaysHighLevelSource) Int63() int64 { return 1 << 62 }
+func (alwaysHighLevelSource) Seed(int64)   {}
+
+func TestStaleHighLevelElementNavigationAfterInit(t *testing.T) {
+	list := New(Int)
+	list.SetRandSource(alwaysHighLevelSource{})
+	first := list.Set(1, "first")
+	second := list.Set(2, "second")
+
+	if first.Level() < 2 || second.Level() < 2 {
+		t.Fatal("precondition: elements should have multiple levels")
+	}
+	if first.NextLevel(1) != second || second.PrevLevel(1) != first {
+		t.Fatal("precondition: elements should be linked at level 1")
+	}
+
+	list.Init()
+
+	if first.NextLevel(1) != nil || first.PrevLevel(1) != nil {
+		t.Fatal("stale element must not expose stale level-1 links")
+	}
+}
+
+func TestConcurrentInitWithStaleElementReads(t *testing.T) {
+	list := New(Int)
+	stale := list.Set(1, "stale")
+	list.Init()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+
+			for j := 0; j < 10000; j++ {
+				stale.Next()
+				stale.Prev()
+				stale.NextLevel(0)
+				stale.PrevLevel(0)
+				stale.Level()
+				list.RemoveElement(stale)
+			}
+		}()
+	}
+
+	for i := 0; i < 1000; i++ {
+		list.Init()
+	}
+
+	wg.Wait()
+
+	if list.Len() != 0 {
+		t.Fatalf("Len() = %d after concurrent stale reads, want 0", list.Len())
+	}
 }
 
 type testCustomComparable struct {

@@ -35,6 +35,7 @@ package skiplist
 import (
 	"fmt"
 	"math/rand"
+	"sync/atomic"
 	"time"
 )
 
@@ -57,7 +58,9 @@ type SkipList struct {
 	length   int
 	back     *Element
 
-	generation uint64
+	// generation is a pointer so atomic 64-bit operations are always aligned,
+	// including on 32-bit platforms. Elements hold a snapshot of its value.
+	generation *uint64
 }
 
 // New creates a new skip list with comparable to compare keys.
@@ -79,15 +82,19 @@ func New(comparable Comparable) *SkipList {
 		rand:       rand.New(source),
 
 		maxLevel: DefaultMaxLevel,
+
+		generation: new(uint64),
 	}
 }
 
 // Init resets the list and discards all existing elements.
+// Elements previously obtained from the list become stale: their navigation
+// methods return nil/0 and RemoveElement ignores them.
 func (list *SkipList) Init() *SkipList {
 	list.back = nil
 	list.length = 0
 	list.levels = make([]*Element, len(list.levels))
-	list.generation++
+	atomic.AddUint64(list.generation, 1)
 	return list
 }
 
@@ -402,7 +409,7 @@ func (list *SkipList) RemoveBack() (back *Element) {
 //
 // The complexity is O(log(N)).
 func (list *SkipList) RemoveElement(elem *Element) {
-	if elem == nil || elem.list != list || elem.generation != list.generation {
+	if elem == nil || elem.list != list || !elem.valid() {
 		return
 	}
 
