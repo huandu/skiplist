@@ -4,6 +4,7 @@
 package skiplist
 
 import (
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -19,7 +20,7 @@ type Element struct {
 	prevTopLevel *Element  // Points to previous element which points to this element's top most level.
 	list         *SkipList // The list contains this elem.
 
-	generation uint64
+	generation uint32
 }
 
 // elementHeader is the header of an element or a skip list.
@@ -42,13 +43,21 @@ func newElement(list *SkipList, level int, score float64, key, value interface{}
 		score: score,
 		list:  list,
 
-		generation: list.generation,
+		generation: atomic.LoadUint32(&list.generation),
 	}
 }
 
+// valid reports whether elem still belongs to the current list generation.
+// Elements left behind by Init() or removed from the list are not valid and
+// must not expose their stale links.
+func (elem *Element) valid() bool {
+	return elem.list != nil && elem.generation == atomic.LoadUint32(&elem.list.generation)
+}
+
 // Next returns next adjacent elem.
+// It returns nil if elem is stale or removed.
 func (elem *Element) Next() *Element {
-	if len(elem.levels) == 0 {
+	if !elem.valid() || len(elem.levels) == 0 {
 		return nil
 	}
 
@@ -56,14 +65,19 @@ func (elem *Element) Next() *Element {
 }
 
 // Prev returns previous adjacent elem.
+// It returns nil if elem is stale or removed.
 func (elem *Element) Prev() *Element {
+	if !elem.valid() {
+		return nil
+	}
+
 	return elem.prev
 }
 
 // NextLevel returns next element at specific level.
-// If level is invalid, returns nil.
+// If level is invalid or elem is stale, it returns nil.
 func (elem *Element) NextLevel(level int) *Element {
-	if level < 0 || level >= len(elem.levels) {
+	if !elem.valid() || level < 0 || level >= len(elem.levels) {
 		return nil
 	}
 
@@ -71,9 +85,9 @@ func (elem *Element) NextLevel(level int) *Element {
 }
 
 // PrevLevel returns previous element which points to this element at specific level.
-// If level is invalid, returns nil.
+// If level is invalid or elem is stale, it returns nil.
 func (elem *Element) PrevLevel(level int) *Element {
-	if level < 0 || level >= len(elem.levels) {
+	if !elem.valid() || level < 0 || level >= len(elem.levels) {
 		return nil
 	}
 
@@ -111,7 +125,12 @@ func (elem *Element) Score() float64 {
 }
 
 // Level returns the level of this elem.
+// It returns 0 if elem is stale or removed.
 func (elem *Element) Level() int {
+	if !elem.valid() {
+		return 0
+	}
+
 	return len(elem.levels)
 }
 
