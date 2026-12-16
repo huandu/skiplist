@@ -20,8 +20,7 @@ type Element struct {
 	prevTopLevel *Element  // Points to previous element which points to this element's top most level.
 	list         *SkipList // The list contains this elem.
 
-	generation     uint64
-	listGeneration *uint64
+	generation uint32
 }
 
 // elementHeader is the header of an element or a skip list.
@@ -44,8 +43,7 @@ func newElement(list *SkipList, level int, score float64, key, value interface{}
 		score: score,
 		list:  list,
 
-		generation:     atomic.LoadUint64(list.generation),
-		listGeneration: list.generation,
+		generation: atomic.LoadUint32(&list.generation),
 	}
 }
 
@@ -53,7 +51,7 @@ func newElement(list *SkipList, level int, score float64, key, value interface{}
 // Elements left behind by Init() or removed from the list are not valid and
 // must not expose their stale links.
 func (elem *Element) valid() bool {
-	return elem.listGeneration != nil && elem.generation == atomic.LoadUint64(elem.listGeneration)
+	return elem.list != nil && elem.generation == atomic.LoadUint32(&elem.list.generation)
 }
 
 // Next returns next adjacent elem.
@@ -141,5 +139,4 @@ func (elem *Element) reset() {
 	elem.prev = nil
 	elem.prevTopLevel = nil
 	elem.levels = nil
-	elem.listGeneration = nil
 }

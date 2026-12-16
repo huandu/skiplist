@@ -58,9 +58,8 @@ type SkipList struct {
 	length   int
 	back     *Element
 
-	// generation is a pointer so atomic 64-bit operations are always aligned,
-	// including on 32-bit platforms. Elements hold a snapshot of its value.
-	generation *uint64
+	// generation is accessed atomically. Elements hold a snapshot of its value.
+	generation uint32
 }
 
 // New creates a new skip list with comparable to compare keys.
@@ -82,8 +81,6 @@ func New(comparable Comparable) *SkipList {
 		rand:       rand.New(source),
 
 		maxLevel: DefaultMaxLevel,
-
-		generation: new(uint64),
 	}
 }
 
@@ -94,7 +91,7 @@ func (list *SkipList) Init() *SkipList {
 	list.back = nil
 	list.length = 0
 	list.levels = make([]*Element, len(list.levels))
-	atomic.AddUint64(list.generation, 1)
+	atomic.AddUint32(&list.generation, 1)
 	return list
 }
 
