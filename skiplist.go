@@ -477,7 +477,7 @@ func (list *SkipList) SetMaxLevel(level int) (old int) {
 	if old > level {
 		for i := old - 1; i >= level; i-- {
 			if list.levels[i] != nil {
-				level = i
+				level = i + 1
 				break
 			}
 		}

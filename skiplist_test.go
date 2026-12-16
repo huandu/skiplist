@@ -167,6 +167,26 @@ func TestBasicCRUD(t *testing.T) {
 	a.Equal(list.Get(12.34), nil)
 }
 
+func TestRemoveAfterLoweringMaxLevel(t *testing.T) {
+	list := New(Int)
+	list.SetMaxLevel(2)
+	list.SetRandSource(rand.NewSource(1))
+	tall := list.Set(1, "first")
+	if tall.Level() != 2 {
+		t.Fatalf("first element level = %d, want 2", tall.Level())
+	}
+
+	list.SetMaxLevel(1)
+	short := list.Set(2, "second")
+	if short.Level() != 1 {
+		t.Fatalf("second element level = %d, want 1", short.Level())
+	}
+	list.RemoveElement(tall)
+	if list.Len() != 1 || list.Front() != short || list.Back() != short {
+		t.Fatal("removing the tall element should leave only the second element")
+	}
+}
+
 type testCustomComparable struct {
 	High, Low int
 }
