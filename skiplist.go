@@ -56,6 +56,8 @@ type SkipList struct {
 	maxLevel int
 	length   int
 	back     *Element
+
+	generation uint64
 }
 
 // New creates a new skip list with comparable to compare keys.
@@ -85,6 +87,7 @@ func (list *SkipList) Init() *SkipList {
 	list.back = nil
 	list.length = 0
 	list.levels = make([]*Element, len(list.levels))
+	list.generation++
 	return list
 }
 
@@ -399,7 +402,7 @@ func (list *SkipList) RemoveBack() (back *Element) {
 //
 // The complexity is O(log(N)).
 func (list *SkipList) RemoveElement(elem *Element) {
-	if elem == nil || elem.list != list {
+	if elem == nil || elem.list != list || elem.generation != list.generation {
 		return
 	}
 

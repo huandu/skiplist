@@ -18,6 +18,8 @@ type Element struct {
 	prev         *Element  // Points to previous adjacent elem.
 	prevTopLevel *Element  // Points to previous element which points to this element's top most level.
 	list         *SkipList // The list contains this elem.
+
+	generation uint64
 }
 
 // elementHeader is the header of an element or a skip list.
@@ -39,6 +41,8 @@ func newElement(list *SkipList, level int, score float64, key, value interface{}
 		key:   key,
 		score: score,
 		list:  list,
+
+		generation: list.generation,
 	}
 }
 

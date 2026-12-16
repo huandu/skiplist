@@ -187,6 +187,35 @@ func TestRemoveAfterLoweringMaxLevel(t *testing.T) {
 	}
 }
 
+func TestRemoveElementAfterInit(t *testing.T) {
+	t.Run("empty list", func(t *testing.T) {
+		list := New(Int)
+		stale := list.Set(1, "before reset")
+		list.Init()
+		list.RemoveElement(stale)
+
+		if list.Len() != 0 || list.Front() != nil || list.Back() != nil {
+			t.Fatal("removing an old element should leave the reset list empty")
+		}
+	})
+
+	t.Run("reused key", func(t *testing.T) {
+		list := New(Int)
+		stale := list.Set(1, "before reset")
+		list.Init()
+		current := list.Set(1, "after reset")
+		list.RemoveElement(stale)
+
+		if list.Len() != 1 || list.Front() != current || list.Back() != current || list.Get(1) != current {
+			t.Fatal("removing an old element should leave the new element in the list")
+		}
+		list.RemoveElement(current)
+		if list.Len() != 0 || list.Front() != nil || list.Back() != nil {
+			t.Fatal("removing the new element should leave the list empty")
+		}
+	})
+}
+
 type testCustomComparable struct {
 	High, Low int
 }
