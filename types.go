@@ -134,49 +134,10 @@ var typeOfBytes = reflect.TypeOf([]byte(nil))
 
 func compareTypes(lhs, rhs reflect.Value, kind reflect.Kind) int {
 	switch kind {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uintptr,
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
 		reflect.Float32, reflect.Float64:
-		v1 := calcScore(lhs)
-		v2 := calcScore(rhs)
-
-		if v1 > v2 {
-			return 1
-		}
-
-		if v1 < v2 {
-			return -1
-		}
-
-		return 0
-
-	case reflect.Int64:
-		v1 := lhs.Int()
-		v2 := rhs.Int()
-
-		if v1 > v2 {
-			return 1
-		}
-
-		if v1 < v2 {
-			return -1
-		}
-
-		return 0
-
-	case reflect.Uint64:
-		v1 := lhs.Uint()
-		v2 := rhs.Uint()
-
-		if v1 > v2 {
-			return 1
-		}
-
-		if v1 < v2 {
-			return -1
-		}
-
-		return 0
+		return compareNumbers(lhs, rhs)
 
 	case reflect.String:
 		v1 := lhs.String()
@@ -201,6 +162,77 @@ func compareTypes(lhs, rhs reflect.Value, kind reflect.Kind) int {
 	}
 
 	panic("never be here")
+}
+
+// compareNumbers compares two number-like keys.
+//
+// Integers are compared as integers, as float64 cannot represent every integer beyond 2^53.
+// The kinds of lhs and rhs may differ, as a constant key can be an int or a float64 in any number-like list.
+func compareNumbers(lhs, rhs reflect.Value) int {
+	lhsInt, lhsUint := isIntKind(lhs.Kind()), isUintKind(lhs.Kind())
+	rhsInt, rhsUint := isIntKind(rhs.Kind()), isUintKind(rhs.Kind())
+
+	switch {
+	case lhsInt && rhsInt:
+		v1 := lhs.Int()
+		v2 := rhs.Int()
+
+		if v1 > v2 {
+			return 1
+		}
+
+		if v1 < v2 {
+			return -1
+		}
+
+		return 0
+
+	case lhsUint && rhsUint:
+		return compareUint64(lhs.Uint(), rhs.Uint())
+
+	case lhsInt && rhsUint:
+		if lhs.Int() < 0 {
+			return -1
+		}
+
+		return compareUint64(uint64(lhs.Int()), rhs.Uint())
+
+	case lhsUint && rhsInt:
+		return -compareNumbers(rhs, lhs)
+	}
+
+	v1 := calcScore(lhs)
+	v2 := calcScore(rhs)
+
+	if v1 > v2 {
+		return 1
+	}
+
+	if v1 < v2 {
+		return -1
+	}
+
+	return 0
+}
+
+func compareUint64(v1, v2 uint64) int {
+	if v1 > v2 {
+		return 1
+	}
+
+	if v1 < v2 {
+		return -1
+	}
+
+	return 0
+}
+
+func isIntKind(kind reflect.Kind) bool {
+	return kind >= reflect.Int && kind <= reflect.Int64
+}
+
+func isUintKind(kind reflect.Kind) bool {
+	return kind >= reflect.Uint && kind <= reflect.Uintptr
 }
 
 var numberLikeKinds = [...]bool{
