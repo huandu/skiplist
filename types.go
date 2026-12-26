@@ -6,6 +6,7 @@ package skiplist
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"reflect"
 )
 
@@ -203,6 +204,17 @@ func compareNumbers(lhs, rhs reflect.Value) int {
 
 	v1 := calcScore(lhs)
 	v2 := calcScore(rhs)
+	// NaN is ordered before every non-NaN value and equal to itself,
+	// as in sort.Float64s. Without this, every comparison with NaN
+	// falls through to 0 and NaN matches any existing key.
+	switch {
+	case math.IsNaN(v1) && math.IsNaN(v2):
+		return 0
+	case math.IsNaN(v1):
+		return -1
+	case math.IsNaN(v2):
+		return 1
+	}
 
 	if v1 > v2 {
 		return 1
