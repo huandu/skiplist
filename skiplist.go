@@ -34,6 +34,7 @@ package skiplist
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 	"sync/atomic"
 	"time"
@@ -521,6 +522,12 @@ func (list *SkipList) randLevel() int {
 
 // compare compares value of two elements and returns -1, 0 and 1.
 func (list *SkipList) compare(score float64, key interface{}, rhs *Element) int {
+	// A NaN score is neither greater nor smaller than any other score,
+	// so it cannot decide the order. Let the comparable compare the keys.
+	if math.IsNaN(score) || math.IsNaN(rhs.score) {
+		return list.comparable.Compare(key, rhs.key)
+	}
+
 	if score != rhs.score {
 		if score > rhs.score {
 			return 1
