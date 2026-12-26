@@ -330,3 +330,46 @@ func TestRandomLargeIntegerKeysWithGC(t *testing.T) {
 		list.Init()
 	}
 }
+
+// TestFloatNaNKeys verifies that NaN is a distinct float key ordered before
+// every non-NaN key, instead of comparing equal to the first element.
+func TestFloatNaNKeys(t *testing.T) {
+	for _, c := range []struct {
+		lhs, rhs float64
+		want     int
+	}{
+		{math.NaN(), 1, -1}, {1, math.NaN(), 1}, {math.NaN(), math.NaN(), 0},
+	} {
+		if got := Float64.Compare(c.lhs, c.rhs); got != c.want {
+			t.Errorf("Float64.Compare(%v, %v) = %d, want %d", c.lhs, c.rhs, got, c.want)
+		}
+	}
+
+	list := New(Float64)
+	list.Set(2.0, "two")
+	list.Set(math.NaN(), "nan")
+	list.Set(1.0, "one")
+	list.Set(math.Inf(-1), "-inf")
+	if list.Len() != 4 || !math.IsNaN(list.Front().Key().(float64)) {
+		t.Fatalf("Len() = %d, Front() = %v, want 4 and NaN first", list.Len(), list.Front().Key())
+	}
+	if got := list.Get(1.0).Value; got != "one" {
+		t.Errorf("Get(1) = %v, want one", got)
+	}
+	list.Set(math.NaN(), "nan-updated")
+	if list.Len() != 4 || list.Get(math.NaN()).Value != "nan-updated" {
+		t.Errorf("after Set(NaN) Len() = %d, Get(NaN) = %v", list.Len(), list.Get(math.NaN()))
+	}
+	list.Remove(math.NaN())
+	if list.Len() != 3 || list.Get(math.NaN()) != nil {
+		t.Errorf("after Remove(NaN) Len() = %d, Get(NaN) = %v", list.Len(), list.Get(math.NaN()))
+	}
+
+	desc := New(Float64Desc)
+	desc.Set(1.0, "one")
+	desc.Set(math.NaN(), "nan")
+	desc.Set(2.0, "two")
+	if desc.Len() != 3 || !math.IsNaN(desc.Back().Key().(float64)) || desc.Get(math.NaN()).Value != "nan" {
+		t.Errorf("desc Len() = %d, Back() = %v, Get(NaN) = %v", desc.Len(), desc.Back().Key(), desc.Get(math.NaN()))
+	}
+}
