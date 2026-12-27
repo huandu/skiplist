@@ -373,3 +373,47 @@ func TestFloatNaNKeys(t *testing.T) {
 		t.Errorf("desc Len() = %d, Back() = %v, Get(NaN) = %v", desc.Len(), desc.Back().Key(), desc.Get(math.NaN()))
 	}
 }
+
+// TestFindNextWithStaleOrForeignStart verifies that FindNext does not
+// return a removed element, an element left behind by Init, or an element
+// from another list as if it were still in this list.
+func TestFindNextWithStaleOrForeignStart(t *testing.T) {
+	list := New(Int)
+	list.Set(10, "ten")
+	mid := list.Set(20, "twenty")
+	list.Set(30, "thirty")
+
+	if got := list.FindNext(mid, 20); got != mid {
+		t.Fatalf("FindNext(mid, 20) = %v, want mid", got)
+	}
+	list.RemoveElement(mid)
+	for _, key := range []int{10, 20, 25} {
+		if got := list.FindNext(mid, key); got != nil {
+			t.Errorf("FindNext(removed, %d) = key %v, want nil", key, got.Key())
+		}
+	}
+
+	stale := list.Set(20, "twenty again")
+	list.Init()
+	list.Set(10, "ten")
+	list.Set(30, "thirty")
+	for _, key := range []int{10, 20, 25} {
+		if got := list.FindNext(stale, key); got != nil {
+			t.Errorf("FindNext(stale after Init, %d) = key %v, want nil", key, got.Key())
+		}
+	}
+
+	other := New(Int)
+	foreign := other.Set(20, "foreign")
+	other.Set(40, "forty")
+	for _, key := range []int{10, 20, 35} {
+		if got := list.FindNext(foreign, key); got != nil {
+			t.Errorf("FindNext(foreign, %d) = key %v, want nil", key, got.Key())
+		}
+	}
+
+	// A valid start still works after the guards above.
+	if got := list.FindNext(list.Front(), 25); got == nil || got.Key() != 30 {
+		t.Errorf("FindNext(Front, 25) = %v, want key 30", got)
+	}
+}
