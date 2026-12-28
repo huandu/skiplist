@@ -245,6 +245,14 @@ func (list *SkipList) Set(key, value interface{}) (elem *Element) {
 }
 
 func (list *SkipList) findNext(start *Element, score float64, key interface{}) (elem *Element) {
+	// A removed element, an element left behind by Init, or an element
+	// from another list has no position in this list. Like the stale
+	// navigation methods on Element, report no element instead of
+	// returning the stale element itself or walking its old links.
+	if start != nil && (start.list != list || !start.valid()) {
+		return
+	}
+
 	if list.length == 0 {
 		return
 	}
@@ -298,6 +306,8 @@ func (list *SkipList) findNext(start *Element, score float64, key interface{}) (
 // If start is greater or equal to key, returns start.
 // If there is no such element, returns nil.
 // If start is nil, find element from front.
+// If start was removed, left behind by Init, or belongs to another list,
+// returns nil.
 //
 // The complexity is O(log(N)).
 func (list *SkipList) FindNext(start *Element, key interface{}) (elem *Element) {
