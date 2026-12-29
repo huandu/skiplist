@@ -159,6 +159,12 @@ func TestMixedSignedUnsignedNumberComparison(t *testing.T) {
 		{large + 1, int(large), 1},
 		{int64(2), 2.5, -1},
 		{2.5, uint64(2), 1},
+		{large + 1, float64(large), 1},
+		{float64(large + 4), large + 3, 1},
+		{-int64(large + 1), -float64(large), -1},
+		{int64(math.MinInt64), -float64(1 << 63), 0},
+		{int64(math.MaxInt64), float64(1 << 63), -1},
+		{uint64(math.MaxUint64), float64(1 << 64), -1},
 	}
 
 	for _, c := range cases {
@@ -167,6 +173,26 @@ func TestMixedSignedUnsignedNumberComparison(t *testing.T) {
 		}
 		if got := Uint64.Compare(c.lhs, c.rhs); got != c.want {
 			t.Errorf("Uint64.Compare(%v, %v) = %d, want %d", c.lhs, c.rhs, got, c.want)
+		}
+	}
+}
+
+func TestMixedIntegerFloatKeys(t *testing.T) {
+	const base = uint64(1 << 53)
+	for _, kt := range []keyType{Uint64, Uint64Desc} {
+		list := New(kt)
+		list.Set(base+1, "neighbor")
+		list.Set(float64(base), "float")
+		if list.Len() != 2 {
+			t.Fatalf("kt=%d: Len() = %d for distinct keys with the same score, want 2", kt, list.Len())
+		}
+		list.Set(base, "updated")
+		if list.Len() != 2 || list.MustGetValue(float64(base)) != "updated" {
+			t.Fatalf("kt=%d: only the numerically equal key should be updated", kt)
+		}
+		list.Remove(float64(base))
+		if list.Len() != 1 || list.MustGetValue(base+1) != "neighbor" {
+			t.Fatalf("kt=%d: removing the float key lost its neighbor", kt)
 		}
 	}
 }
