@@ -492,7 +492,7 @@ func ExampleSkipList() {
 	val, ok := list.GetValue(34)
 	fmt.Println(val, ok)
 
-	// Find first element with score greater or equal to key.
+	// Find the first element whose key is greater than or equal to 30.
 	foundElem := list.Find(30)
 	fmt.Println(foundElem.Key(), foundElem.Value)
 
