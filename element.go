@@ -8,10 +8,16 @@ import (
 	"unsafe"
 )
 
-// Element is an element node of a skip list.
+// Element is a node in a skip list. Each element holds a key, its navigation
+// score, and an arbitrary value.
+//
+// Elements can become stale when they are removed or when the list is reset
+// with Init. A stale element keeps its Key, Score, and Value, but all
+// navigation methods return nil or 0 and RemoveElement ignores it.
 type Element struct {
 	elementHeader
 
+	// Value holds the value associated with the key. Its type is not restricted.
 	Value interface{}
 	key   interface{}
 	score float64
@@ -54,8 +60,7 @@ func (elem *Element) valid() bool {
 	return elem.list != nil && elem.generation == atomic.LoadUint32(&elem.list.generation)
 }
 
-// Next returns next adjacent elem.
-// It returns nil if elem is stale or removed.
+// Next returns the next adjacent element, or nil if there is none or elem is stale.
 func (elem *Element) Next() *Element {
 	if !elem.valid() || len(elem.levels) == 0 {
 		return nil
@@ -64,8 +69,7 @@ func (elem *Element) Next() *Element {
 	return elem.levels[0]
 }
 
-// Prev returns previous adjacent elem.
-// It returns nil if elem is stale or removed.
+// Prev returns the previous adjacent element, or nil if there is none or elem is stale.
 func (elem *Element) Prev() *Element {
 	if !elem.valid() {
 		return nil
@@ -74,8 +78,8 @@ func (elem *Element) Prev() *Element {
 	return elem.prev
 }
 
-// NextLevel returns next element at specific level.
-// If level is invalid or elem is stale, it returns nil.
+// NextLevel returns the next element at the given 0-based level, or nil if
+// level is out of range or elem is stale.
 func (elem *Element) NextLevel(level int) *Element {
 	if !elem.valid() || level < 0 || level >= len(elem.levels) {
 		return nil
@@ -84,8 +88,8 @@ func (elem *Element) NextLevel(level int) *Element {
 	return elem.levels[level]
 }
 
-// PrevLevel returns previous element which points to this element at specific level.
-// If level is invalid or elem is stale, it returns nil.
+// PrevLevel returns the previous element that points to elem at the given
+// 0-based level, or nil if level is out of range or elem is stale.
 func (elem *Element) PrevLevel(level int) *Element {
 	if !elem.valid() || level < 0 || level >= len(elem.levels) {
 		return nil
@@ -112,20 +116,22 @@ func (elem *Element) PrevLevel(level int) *Element {
 	return prev
 }
 
-// Key returns the key of the elem.
+// Key returns the key stored in elem.
 func (elem *Element) Key() interface{} {
 	return elem.key
 }
 
-// Score returns the score of this element.
-// The score is a hint when comparing elements.
-// Skip list keeps all elements sorted by score from smallest to largest.
+// Score returns the navigation score computed for this element's key.
+//
+// The score is a hint used to speed up traversal; the skip list keeps
+// elements in ascending score order, but Compare decides the final order
+// whenever scores tie or are NaN. See Comparable for details.
 func (elem *Element) Score() float64 {
 	return elem.score
 }
 
-// Level returns the level of this elem.
-// It returns 0 if elem is stale or removed.
+// Level returns the number of levels (the tower height) of elem.
+// It returns 0 if elem is stale.
 func (elem *Element) Level() int {
 	if !elem.valid() {
 		return 0

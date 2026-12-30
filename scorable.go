@@ -5,23 +5,28 @@ package skiplist
 
 import "reflect"
 
-// Scorable is used by skip list to optimize comparing performance.
-// If two keys have different score values, they must be different keys.
+// Scorable is implemented by keys that can provide their own ordering score.
 //
-// For any key `k1` and `k2`, the calculated score must follow these rules.
-//
-//     - If Compare(k1, k2) is positive, k1.Score() >= k2.Score() must be true.
-//     - If Compare(k1, k2) is negative, k1.Score() <= k2.Score() must be true.
-//     - If Compare(k1, k2) is 0, k1.Score() == k2.Score() must be true.
+// If a key implements Scorable, the package-level CalcScore function calls
+// Score() instead of deriving a score from the key's value. Score plays the
+// same role as Comparable.CalcScore: it is a monotonic hint for navigation,
+// not a replacement for Comparable.Compare. See Comparable for the exact
+// contract.
 type Scorable interface {
 	Score() float64
 }
 
-// CalcScore calculates score of a key.
+// CalcScore computes a float64 navigation score for key.
 //
-// The score is a hint to optimize comparable performance.
-// A skip list keeps all elements sorted by score from smaller to largest.
-// If there are keys with different scores, these keys must be different.
+// If key implements Scorable, its Score() method is used. Otherwise CalcScore
+// derives a score from the key's value: numeric keys use their numeric value,
+// while strings and byte slices use a hash of their first 8 bytes interpreted
+// as a big-endian uint64.
+//
+// Scores are only hints. They let a skip list skip over elements with
+// different scores, but keys with equal scores are still ordered and matched
+// by the list's Comparable. Custom comparison functions such as
+// GreaterThanFunc do not use CalcScore and always return 0.
 func CalcScore(key interface{}) (score float64) {
 	if scorable, ok := key.(Scorable); ok {
 		score = scorable.Score()

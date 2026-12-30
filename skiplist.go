@@ -1,35 +1,54 @@
 // Copyright 2011 Huan Du. All rights reserved.
 // Licensed under the MIT license that can be found in the LICENSE file.
 
-// Package skiplist implement skip list data structure.
-// See wikipedia for more details about this data structure. http://en.wikipedia.org/wiki/Skip_list
+// Package skiplist implements an ordered map backed by a skip list.
+// See https://en.wikipedia.org/wiki/Skip_list for details on the data
+// structure. Search, insertion, and removal take O(log N) time in expectation.
 //
-// Skip list is basically an ordered map.
+// A skip list is created with a Comparable that defines the order and identity
+// of its keys. Built-in key types such as Int, Float64, and String are
+// strict-typed: a list created with one of them expects keys of that single
+// type, and passing a key of another type panics. As a convenience for Go's
+// untyped numeric constants, number-like lists also accept int and float64
+// keys; this is intended for writing literals such as list.Set(123, "foo")
+// in a Float64 list, not for mixing distinct key types. To store arbitrary
+// types or more than one key type in the same list, supply a custom Comparable
+// (see GreaterThanFunc, LessThanFunc, and Reverse).
 //
-// Here is a sample to use this package.
+// To speed up traversal, Comparable also provides a float64 score hint. The
+// score must be monotonic with Compare, but Compare always decides key
+// identity and final order when scores tie or are NaN. See Comparable and
+// CalcScore for the exact contract.
 //
-//     // Creates a new skip list and restricts key type to int-like types.
-//     list := skiplist.New(skiplist.Int)
+// A SkipList is not safe for concurrent use; callers must synchronize
+// concurrent reads and writes. Elements removed from a list or left behind
+// by Init become stale: their navigation methods return nil or 0 and
+// RemoveElement ignores them.
 //
-//     // Adds some values for keys.
-//     list.Set(20, "Hello")
-//     list.Set(10, "World")
-//     list.Set(40, true) // Value type is not restricted.
-//     list.Set(40, 1000) // Replace the of an existing element.
+// Example:
 //
-//     // Finds elements.
-//     e := list.Get(10)           // Returns the element with the key.
-//     _ = e.Value.(string)
-//     v, ok := list.GetValue(20)  // Directly get value of the element. If the key is not found, ok is false.
-//     v2 := list.MustGetValue(10) // Directly get value of the element. Panic if the key is not found.
-//     notFound := list.Get(15)    // Returns nil if the key is not found.
+//	// Create a list with int keys.
+//	list := skiplist.New(skiplist.Int)
 //
-//     // Removes an element and gets removed element.
-//     old := list.Remove(40)
-//     notFound := list.Remove(-20) // Returns nil if the key is not found.
+//	// Insert values. Value types are not restricted.
+//	list.Set(20, "Hello")
+//	list.Set(10, "World")
+//	list.Set(40, true) // Value type is not restricted.
+//	list.Set(40, 1000) // Replace the value of an existing element.
 //
-//     // Initializes the list again to clean up all elements in the list.
-//     list.Init()
+//	// Look up elements.
+//	e := list.Get(10)          // Returns the element with key 10.
+//	_ = e.Value.(string)
+//	_, ok := list.GetValue(20) // ok is false if the key is not found.
+//	_ = list.MustGetValue(10)  // Returns "World", or panics if not found.
+//	_ = list.Get(15)           // Returns nil if not found.
+//
+//	// Remove an element by key; returns the removed element.
+//	_ = list.Remove(40)
+//	_ = list.Remove(-20) // Returns nil if not found.
+//
+//	// Reset the list, invalidating all previously obtained elements.
+//	list.Init()
 package skiplist
 
 import (
@@ -40,9 +59,12 @@ import (
 	"time"
 )
 
-// DefaultMaxLevel is the default level for all newly created skip lists.
-// It can be changed globally. Changing it will not affect existing lists.
-// And all skip lists can update max level after creation through `SetMaxLevel()` method.
+// DefaultMaxLevel is the initial maximum tower height for newly created
+// skip lists. Each new element gets a random level between 1 and the
+// list's current maximum, with the probability of each extra level being 1/2.
+//
+// Changing DefaultMaxLevel affects only lists created afterwards. Existing
+// lists can be resized with SetMaxLevel.
 var DefaultMaxLevel = 48
 
 // preallocDefaultMaxLevel is a constant to alloc memory on stack when Set new element.
@@ -63,10 +85,17 @@ type SkipList struct {
 	generation uint32
 }
 
-// New creates a new skip list with comparable to compare keys.
+// New creates a new skip list whose keys are ordered by comparable.
 //
-// There are lots of pre-defined strict-typed keys like Int, Float64, String, etc.
-// We can create custom comparable by implementing Comparable interface.
+// comparable must not be nil. Built-in key types such as Int, Float64, and
+// String are strict-typed: use them when every key in the list has that
+// single type. Number-like built-in types additionally accept int and
+// float64 keys as a convenience for Go's untyped numeric constants; this
+// does not make them mixed-type lists. For arbitrary types or a mix of key
+// types, implement Comparable yourself, or use GreaterThanFunc,
+// LessThanFunc, or Reverse.
+//
+// The returned list is not safe for concurrent use.
 func New(comparable Comparable) *SkipList {
 	if DefaultMaxLevel <= 0 {
 		panic("skiplist default level must not be zero or negative")
@@ -85,9 +114,11 @@ func New(comparable Comparable) *SkipList {
 	}
 }
 
-// Init resets the list and discards all existing elements.
-// Elements previously obtained from the list become stale: their navigation
-// methods return nil/0 and RemoveElement ignores them.
+// Init removes all elements from the list while keeping its comparable,
+// random source, and maximum level. It returns list.
+//
+// All elements previously obtained from list become stale: their navigation
+// methods return nil or 0 and RemoveElement ignores them.
 func (list *SkipList) Init() *SkipList {
 	list.back = nil
 	list.length = 0
@@ -96,41 +127,44 @@ func (list *SkipList) Init() *SkipList {
 	return list
 }
 
-// SetRandSource sets a new rand source.
+// SetRandSource replaces the random source used to choose element levels.
 //
-// Skiplist uses global rand defined in math/rand by default.
-// The default rand acquires a global mutex before generating any number.
-// It's not necessary if the skiplist is well protected by caller.
+// By default each list uses its own math/rand source seeded with the current
+// time, so no global mutex is involved. Call SetRandSource before the list
+// is accessed concurrently or before inserting elements; changing the
+// source while the list is in use is not safe.
 func (list *SkipList) SetRandSource(source rand.Source) {
 	list.rand = rand.New(source)
 }
 
-// Front returns the first element.
+// Front returns the first element, or nil if the list is empty.
 //
 // The complexity is O(1).
 func (list *SkipList) Front() *Element {
 	return list.levels[0]
 }
 
-// Back returns the last element.
+// Back returns the last element, or nil if the list is empty.
 //
 // The complexity is O(1).
 func (list *SkipList) Back() *Element {
 	return list.back
 }
 
-// Len returns element count in this list.
+// Len returns the number of elements in the list.
 //
 // The complexity is O(1).
 func (list *SkipList) Len() int {
 	return list.length
 }
 
-// Set sets value for the key.
-// If the key exists, updates element's value.
-// Returns the element holding the key and value.
+// Set associates value with key and returns the element holding them.
+// If an equal key already exists (Compare returns 0), its value is replaced
+// in place and the existing element is returned; the stored key is unchanged.
+// Built-in key types panic if key does not match the list's key type,
+// except for the numeric constant convenience documented in New.
 //
-// The complexity is O(log(N)).
+// The expected complexity is O(log N).
 func (list *SkipList) Set(key, value interface{}) (elem *Element) {
 	score := list.calcScore(key)
 
@@ -302,30 +336,31 @@ func (list *SkipList) findNext(start *Element, score float64, key interface{}) (
 	return
 }
 
-// FindNext returns the first element after start that is greater or equal to key.
-// If start is greater or equal to key, returns start.
-// If there is no such element, returns nil.
-// If start is nil, find element from front.
-// If start was removed, left behind by Init, or belongs to another list,
-// returns nil.
+// FindNext returns the first element at or after start whose key is greater
+// than or equal to key, or nil if no such element exists.
 //
-// The complexity is O(log(N)).
+// If start is nil, the search begins at the front of the list. If start's key
+// is already greater than or equal to key, start is returned. If start was
+// removed, left behind by Init, or belongs to another list, FindNext returns
+// nil.
+//
+// The expected complexity is O(log N).
 func (list *SkipList) FindNext(start *Element, key interface{}) (elem *Element) {
 	return list.findNext(start, list.calcScore(key), key)
 }
 
-// Find returns the first element that is greater or equal to key.
-// It's short hand for FindNext(nil, key).
+// Find returns the first element whose key is greater than or equal to key,
+// or nil if there is no such element. It is shorthand for FindNext(nil, key).
 //
-// The complexity is O(log(N)).
+// The expected complexity is O(log N).
 func (list *SkipList) Find(key interface{}) (elem *Element) {
 	return list.FindNext(nil, key)
 }
 
-// Get returns an element with the key.
-// If the key is not found, returns nil.
+// Get returns the element whose key is equal to key, or nil if it is not
+// found. Equality is defined by Comparable.Compare returning 0.
 //
-// The complexity is O(log(N)).
+// The expected complexity is O(log N).
 func (list *SkipList) Get(key interface{}) (elem *Element) {
 	score := list.calcScore(key)
 
@@ -342,10 +377,10 @@ func (list *SkipList) Get(key interface{}) (elem *Element) {
 	return
 }
 
-// GetValue returns value of the element with the key.
-// It's short hand for Get().Value.
+// GetValue returns the value associated with key and reports whether key was
+// found. It is shorthand for checking Get(key) and reading its Value.
 //
-// The complexity is O(log(N)).
+// The expected complexity is O(log N).
 func (list *SkipList) GetValue(key interface{}) (val interface{}, ok bool) {
 	element := list.Get(key)
 
@@ -358,10 +393,10 @@ func (list *SkipList) GetValue(key interface{}) (val interface{}, ok bool) {
 	return
 }
 
-// MustGetValue returns value of the element with the key.
-// It will panic if the key doesn't exist in the list.
+// MustGetValue returns the value associated with key, or panics if key is
+// not in the list.
 //
-// The complexity is O(log(N)).
+// The expected complexity is O(log N).
 func (list *SkipList) MustGetValue(key interface{}) interface{} {
 	element := list.Get(key)
 
@@ -372,10 +407,11 @@ func (list *SkipList) MustGetValue(key interface{}) interface{} {
 	return element.Value
 }
 
-// Remove removes an element.
-// Returns removed element pointer if found, nil if it's not found.
+// Remove removes the element with the given key and returns it, or nil if
+// no equal key exists. The returned element is stale and its navigation
+// methods return nil or 0.
 //
-// The complexity is O(log(N)).
+// The expected complexity is O(log N).
 func (list *SkipList) Remove(key interface{}) (elem *Element) {
 	elem = list.Get(key)
 
@@ -387,9 +423,10 @@ func (list *SkipList) Remove(key interface{}) (elem *Element) {
 	return
 }
 
-// RemoveFront removes front element node and returns the removed element.
+// RemoveFront removes and returns the first element, or nil if the list is
+// empty. The returned element is stale.
 //
-// The complexity is O(1).
+// The expected complexity is O(log N).
 func (list *SkipList) RemoveFront() (front *Element) {
 	if list.length == 0 {
 		return
@@ -400,9 +437,10 @@ func (list *SkipList) RemoveFront() (front *Element) {
 	return
 }
 
-// RemoveBack removes back element node and returns the removed element.
+// RemoveBack removes and returns the last element, or nil if the list is
+// empty. The returned element is stale.
 //
-// The complexity is O(log(N)).
+// The expected complexity is O(log N).
 func (list *SkipList) RemoveBack() (back *Element) {
 	if list.length == 0 {
 		return
@@ -413,9 +451,10 @@ func (list *SkipList) RemoveBack() (back *Element) {
 	return
 }
 
-// RemoveElement removes the elem from the list.
+// RemoveElement removes elem from the list. It does nothing if elem is nil,
+// stale, or belongs to a different list. After removal, elem is stale.
 //
-// The complexity is O(log(N)).
+// The expected complexity is O(log N).
 func (list *SkipList) RemoveElement(elem *Element) {
 	if elem == nil || elem.list != list || !elem.valid() {
 		return
@@ -473,13 +512,18 @@ func (list *SkipList) RemoveElement(elem *Element) {
 	elem.reset()
 }
 
-// MaxLevel returns current max level value.
+// MaxLevel returns the maximum tower height used when generating random
+// levels for new elements. The actual number of levels in the list may be
+// larger if an existing element is taller.
 func (list *SkipList) MaxLevel() int {
 	return list.maxLevel
 }
 
-// SetMaxLevel changes skip list max level.
-// If level is not greater than 0, just panic.
+// SetMaxLevel changes the maximum tower height used for new elements and
+// returns the previous number of levels in the list.
+//
+// Lowering the limit never truncates levels that are still needed by
+// existing elements. It panics if level is not greater than 0.
 func (list *SkipList) SetMaxLevel(level int) (old int) {
 	if level <= 0 {
 		panic(fmt.Errorf("skiplist: level must be larger than 0 (current is %v)", level))

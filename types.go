@@ -10,10 +10,37 @@ import (
 	"reflect"
 )
 
-// Key types for all built-in types.
-// We can use these type as key type when creating a new skip list.
+// Built-in key types for use with New.
 //
-//     list := New(Int) // Use int as key.
+// Each key type has an ascending (Asc) and a descending (Desc) variant; Desc
+// is the negation of Asc and reverses both the comparison and score order.
+// Byte is an alias for Uint8, and Rune is an alias for Int32.
+//
+//	// Create a list with int keys in ascending order.
+//	list := New(Int)
+//	// Create a list with float64 keys in descending order.
+//	desc := New(Float64Desc)
+//
+// Built-in key types are strict-typed: a list created with one of them
+// expects keys of that single type, and passing a key of another type
+// panics. The only exception is for number-like lists, where Go's untyped
+// numeric constants become int or float64 when passed as interface{}.
+// Those kinds are accepted so that literals work without explicit
+// conversions:
+//
+//	list := New(Float64)
+//	list.Set(123, "foo") // untyped constant 123 becomes int
+//
+// Because interface{} cannot distinguish an untyped constant from an
+// explicitly converted value of the same kind, this convenience is not a
+// license to mix distinct key types. To store arbitrary types or several
+// key types in one list, implement a custom Comparable such as
+// GreaterThanFunc.
+//
+// Integer keys are compared exactly as integers, so distinct values beyond
+// 2^53 are never conflated by float64 rounding. String and Bytes keys use a
+// hash of their first 8 bytes as a navigation score hint and are ordered
+// lexicographically by Compare.
 const (
 	Byte     = byteType
 	ByteAsc  = Byte
@@ -167,8 +194,12 @@ func compareTypes(lhs, rhs reflect.Value, kind reflect.Kind) int {
 
 // compareNumbers compares two number-like keys.
 //
-// Integers are compared as integers, as float64 cannot represent every integer beyond 2^53.
-// The kinds of lhs and rhs may differ, as a constant key can be an int or a float64 in any number-like list.
+// Integers are compared as integers, as float64 cannot represent every
+// integer beyond 2^53. The kinds of lhs and rhs may differ: in a
+// number-like list, a numeric constant arrives as int or float64, and the
+// runtime cannot tell it apart from an explicitly converted value of the
+// same kind. When an integer and a float have equal scores, the float must
+// be integral and is compared against the original integer exactly.
 func compareNumbers(lhs, rhs reflect.Value) int {
 	lhsInt, lhsUint := isIntKind(lhs.Kind()), isUintKind(lhs.Kind())
 	rhsInt, rhsUint := isIntKind(rhs.Kind()), isUintKind(rhs.Kind())
@@ -289,13 +320,14 @@ func (kt keyType) CalcScore(key interface{}) float64 {
 	kind, reversed := kt.kind()
 
 	if kk := k.Kind(); kk != kind {
-		// Special case for constant values.
-		// It allows us to write code like following without panic.
-		//
-		//     list := skiplist.New(skiplist.Float64)
-		//     list.Set(123, "foo") // 123 is int instead of float64.
+		// Go's untyped numeric constants default to int or float64 when
+		// passed as interface{}. Accept those kinds in number-like lists
+		// so that literals such as list.Set(123, "foo") work in a
+		// Float64 list without an explicit conversion. This is a
+		// convenience for constants, not support for mixed key types;
+		// interface{} cannot distinguish a constant from a converted value.
 		if numberLikeKinds[kind] && (kk == reflect.Int || kk == reflect.Float64) {
-			// By pass the check.
+			// Allow this key through the type check.
 		} else {
 			name := kind.String()
 
