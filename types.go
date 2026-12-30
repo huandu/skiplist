@@ -224,7 +224,26 @@ func compareNumbers(lhs, rhs reflect.Value) int {
 		return -1
 	}
 
+	// Equal scores can hide an integer that rounded to the float key.
+	if lhsInt || lhsUint {
+		return compareIntegerToScore(lhs, v2)
+	}
+	if rhsInt || rhsUint {
+		return -compareIntegerToScore(rhs, v1)
+	}
 	return 0
+}
+
+// The score of an integer is integral and lies in [-2^63, 2^64].
+// The upper endpoint can result from rounding and does not fit in uint64.
+func compareIntegerToScore(key reflect.Value, score float64) int {
+	if score >= 1<<64 {
+		return -1
+	}
+	if score < 0 {
+		return compareNumbers(key, reflect.ValueOf(int64(score)))
+	}
+	return compareNumbers(key, reflect.ValueOf(uint64(score)))
 }
 
 func compareUint64(v1, v2 uint64) int {
