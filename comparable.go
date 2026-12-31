@@ -3,6 +3,8 @@
 
 package skiplist
 
+import "strconv"
+
 // Comparable defines how keys are ordered in a skip list.
 //
 // Compare must return a negative value when lhs is less than rhs, zero when
@@ -45,7 +47,7 @@ type GreaterThanFunc func(lhs, rhs interface{}) int
 
 // LessThanFunc adapts a comparison function to Comparable in reverse order.
 //
-// It has the same signature as GreaterThanFunc, but negates the result of f:
+// It has the same signature as GreaterThanFunc, but reverses the sign of the result:
 // a positive result from f places lhs before rhs. CalcScore returns 0 for
 // every key.
 type LessThanFunc GreaterThanFunc
@@ -60,9 +62,9 @@ func (f GreaterThanFunc) CalcScore(key interface{}) float64 {
 	return 0
 }
 
-// Compare compares lhs and rhs by calling -f(lhs, rhs).
+// Compare reverses the sign of f(lhs, rhs).
 func (f LessThanFunc) Compare(lhs, rhs interface{}) int {
-	return -f(lhs, rhs)
+	return reverseComparison(f(lhs, rhs))
 }
 
 // CalcScore always returns 0, as there is no way to infer a score from f.
@@ -71,7 +73,7 @@ func (f LessThanFunc) CalcScore(key interface{}) float64 {
 }
 
 // Reverse returns a Comparable that reverses the order of comparable.
-// It negates both Compare and CalcScore results, so a list built with the
+// It reverses the sign of Compare and negates CalcScore, so a list built with the
 // result is ordered from the largest key to the smallest.
 func Reverse(comparable Comparable) Comparable {
 	return reversedComparable{
@@ -86,9 +88,18 @@ type reversedComparable struct {
 var _ Comparable = reversedComparable{}
 
 func (reversed reversedComparable) Compare(lhs, rhs interface{}) int {
-	return -reversed.comparable.Compare(lhs, rhs)
+	return reverseComparison(reversed.comparable.Compare(lhs, rhs))
 }
 
 func (reversed reversedComparable) CalcScore(key interface{}) float64 {
 	return -reversed.comparable.CalcScore(key)
+}
+
+func reverseComparison(result int) int {
+	// Negating the minimum int would leave it negative.
+	const minInt = -1 << (strconv.IntSize - 1)
+	if result == minInt {
+		return 1
+	}
+	return -result
 }
