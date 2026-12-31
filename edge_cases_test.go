@@ -443,3 +443,32 @@ func TestFindNextWithStaleOrForeignStart(t *testing.T) {
 		t.Errorf("FindNext(Front, 25) = %v, want key 30", got)
 	}
 }
+
+func TestReverseMinIntComparison(t *testing.T) {
+	compare := GreaterThanFunc(func(lhs, rhs interface{}) int {
+		switch {
+		case lhs.(int) < rhs.(int):
+			return -1 << (strconv.IntSize - 1)
+		case lhs.(int) > rhs.(int):
+			return 1
+		}
+		return 0
+	})
+
+	for name, order := range map[string]Comparable{
+		"Reverse":      Reverse(compare),
+		"LessThanFunc": LessThanFunc(compare),
+	} {
+		t.Run(name, func(t *testing.T) {
+			list := New(order)
+			two := list.Set(2, "two")
+			one := list.Set(1, "one")
+			if list.Front() != two || list.Back() != one {
+				t.Errorf("got keys %v, %v, want 2, 1", list.Front().Key(), list.Back().Key())
+			}
+			if list.Get(1) != one || list.Get(2) != two {
+				t.Error("failed to look up both keys")
+			}
+		})
+	}
+}

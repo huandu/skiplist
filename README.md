@@ -138,9 +138,9 @@ as 0 is always valid; it simply disables the score fast path.
 
 For simple cases, use `GreaterThanFunc` or `LessThanFunc`. Both take a
 function returning a negative value, 0, or a positive value, and return 0
-from `CalcScore`. `LessThanFunc` negates the function's result to reverse the
-order; `Reverse` reverses any `Comparable` by negating both `Compare` and
-`CalcScore`.
+from `CalcScore`. `LessThanFunc` reverses the sign of the comparison
+result. `Reverse` reverses any `Comparable` by reversing the sign of `Compare`
+and negating `CalcScore`.
 
 ```go
 type T struct {
